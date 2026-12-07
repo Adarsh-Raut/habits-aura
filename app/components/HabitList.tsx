@@ -29,6 +29,7 @@ type MenuState = {
 } | null;
 
 const HABITS_QUERY_KEY = ["habits"] as const;
+const TOGGLE_MUTATION_KEY = ["toggleHabit"] as const;
 
 const nextStatusMap: Record<"NONE" | "COMPLETED" | "SKIPPED", "NONE" | "COMPLETED" | "SKIPPED"> = {
   NONE: "COMPLETED",
@@ -120,6 +121,7 @@ export default function HabitList({
   }, [menuState]);
 
   const toggleMutation = useMutation({
+    mutationKey: TOGGLE_MUTATION_KEY,
     mutationFn: async ({ habit }: ToggleInput) => {
       const res = await fetch(`/api/habits/${habit.id}`, { method: "PATCH" });
 
@@ -128,13 +130,15 @@ export default function HabitList({
       const data = (await res.json()) as { currentStreak: number; status: Habit["status"] };
       return data;
     },
-    onMutate: async ({ habit }) => {
+    onMutate: async ({ habit, origin }) => {
       await queryClient.cancelQueries({ queryKey: HABITS_QUERY_KEY });
 
       const previousHabits = queryClient.getQueryData<Habit[]>(HABITS_QUERY_KEY);
 
       const previousStatus = habit.status;
       const newStatus = nextStatusMap[habit.status];
+      // Celebrate on the tap, not after the server answers (which can take seconds).
+      if (newStatus === "COMPLETED") celebrateCompletion(origin);
       const optimisticStreak = getOptimisticStreak(
         previousStatus,
         habit.streak,
@@ -151,17 +155,27 @@ export default function HabitList({
 
       return { previousHabits };
     },
-    onSuccess: ({ status }, { origin }) => {
-      if (status === "COMPLETED") celebrateCompletion(origin);
+    onSuccess: ({ status, currentStreak }, { habit }) => {
+      // This mutation still counts as pending here. If another tap is in
+      // flight, writing an older answer would make the box flip back.
+      if (queryClient.isMutating({ mutationKey: TOGGLE_MUTATION_KEY }) > 1) return;
+      queryClient.setQueryData<Habit[]>(HABITS_QUERY_KEY, (current) =>
+        (current ?? []).map((item) =>
+          item.id === habit.id ? { ...item, status, streak: currentStreak } : item,
+        ),
+      );
     },
     onError: (_error, _input, context) => {
       if (context?.previousHabits) {
         queryClient.setQueryData(HABITS_QUERY_KEY, context.previousHabits);
       }
       toast.error("Failed to update habit. Please try again.");
+      // Resync with the server once the last pending tap has settled.
+      if (queryClient.isMutating({ mutationKey: TOGGLE_MUTATION_KEY }) <= 1) {
+        queryClient.invalidateQueries({ queryKey: HABITS_QUERY_KEY });
+      }
     },
     onSettled: (_data, _error, { habit }) => {
-      queryClient.invalidateQueries({ queryKey: HABITS_QUERY_KEY });
       queryClient.invalidateQueries({ queryKey: ["habitStats", habit.id] });
     },
   });
