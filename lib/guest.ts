@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { expectedAura, type CompletionAction } from "@/lib/aura";
 import {
@@ -36,19 +37,25 @@ const DEMO_HABITS: DemoHabit[] = [
 
 export const GUEST_BUSY = "GuestDemoBusy";
 
+// A year of history is ~2,000 rows and the database is a network hop away.
+const TRANSACTION_OPTIONS = { maxWait: 10_000, timeout: 20_000 };
+
 function demoData(timeZone: string, now: Date) {
   const today = getTodayDateKey(timeZone, now);
   let completed = 0;
   let skipped = 0;
   const monthlyForm = createMonthlyForm();
-  const habits = DEMO_HABITS.map(({ title, days, completionRate, historyDays, streakDays }) => {
+  const habitRows: { id: string; title: string; days: (typeof DAY_KEYS)[number][]; createdAt: Date }[] = [];
+  const completionRows: { habitId: string; dateKey: string; action: CompletionAction }[] = [];
+  for (const { title, days, completionRate, historyDays, streakDays } of DEMO_HABITS) {
     const firstDay = addDaysToKey(today, -historyDays);
     const createdAt = dateKeyToDate(addDaysToKey(firstDay, -1));
     while (dateKeyInTimeZone(createdAt, timeZone) < firstDay) {
       createdAt.setUTCHours(createdAt.getUTCHours() + 1);
     }
 
-    const history: { dateKey: string; action: CompletionAction }[] = [];
+    const habitId = randomUUID();
+    habitRows.push({ id: habitId, title, days, createdAt });
     for (let offset = historyDays; offset > 0; offset--) {
       const dateKey = addDaysToKey(today, -offset);
       if (!days.includes(weekdayKeyOfDateKey(dateKey))) continue;
@@ -59,11 +66,18 @@ function demoData(timeZone: string, now: Date) {
       if (!action) continue;
       if (action === "COMPLETED") completed++;
       else skipped++;
-      history.push({ dateKey, action });
+      completionRows.push({ habitId, dateKey, action });
     }
-    return { title, days, createdAt, completions: { createMany: { data: history } } };
-  });
-  return { auraPoints: expectedAura(completed, skipped), habits: { create: habits } };
+  }
+  return { auraPoints: expectedAura(completed, skipped), habitRows, completionRows };
+}
+
+type DemoData = ReturnType<typeof demoData>;
+
+// Two bulk inserts instead of one query per habit: far fewer round trips.
+async function writeDemoHabits(tx: Prisma.TransactionClient, userId: string, data: DemoData) {
+  await tx.habit.createMany({ data: data.habitRows.map((habit) => ({ ...habit, userId })) });
+  await tx.habitCompletion.createMany({ data: data.completionRows });
 }
 
 export async function createGuest(timeZone: string) {
@@ -78,10 +92,13 @@ export async function createGuest(timeZone: string) {
     if (recent >= HOURLY_GUEST_LIMIT) throw new Error(GUEST_BUSY);
 
     await removeExpiredGuests(tx, now);
-    return tx.user.create({
-      data: { name: "Guest", isGuest: true, guestExpiresAt, ...demoData(timeZone, now) },
+    const data = demoData(timeZone, now);
+    const user = await tx.user.create({
+      data: { name: "Guest", isGuest: true, guestExpiresAt, auraPoints: data.auraPoints },
     });
-  });
+    await writeDemoHabits(tx, user.id, data);
+    return user;
+  }, TRANSACTION_OPTIONS);
 }
 
 async function removeExpiredGuests(tx: Prisma.TransactionClient, now: Date) {
@@ -107,7 +124,9 @@ export async function resetGuest(userId: string, timeZone: string) {
     if (!guest) return false;
 
     await tx.habit.deleteMany({ where: { userId } });
-    await tx.user.update({ where: { id: userId }, data: demoData(timeZone, now) });
+    const data = demoData(timeZone, now);
+    await tx.user.update({ where: { id: userId }, data: { auraPoints: data.auraPoints } });
+    await writeDemoHabits(tx, userId, data);
     return true;
-  });
+  }, TRANSACTION_OPTIONS);
 }
