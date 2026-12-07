@@ -8,7 +8,7 @@ import {
   getTodayDateKey,
   weekdayKeyOfDateKey,
 } from "@/lib/date";
-import { HABIT_TEMPLATES, getRandomCompletion } from "@/lib/demo-history";
+import { HABIT_TEMPLATES, createMonthlyForm, dayRate, getRandomCompletion } from "@/lib/demo-history";
 import { lockHabitTitles } from "@/lib/habits";
 import { prisma } from "@/lib/prisma";
 
@@ -22,16 +22,16 @@ type DemoHabit = (typeof HABIT_TEMPLATES)[number] & {
 };
 
 const DEMO_HABITS: DemoHabit[] = [
-  { ...HABIT_TEMPLATES[0], historyDays: 45, streakDays: 7 },
-  { ...HABIT_TEMPLATES[1], historyDays: 90, streakDays: 10 },
-  { ...HABIT_TEMPLATES[2], historyDays: 62, streakDays: 0 },
-  { ...HABIT_TEMPLATES[3], historyDays: 30, streakDays: 0 },
-  { ...HABIT_TEMPLATES[4], historyDays: 42, streakDays: 0 },
-  { ...HABIT_TEMPLATES[5], historyDays: 21, streakDays: 5 },
-  { title: "Stretch Before Work", days: HABIT_TEMPLATES[0].days, completionRate: 0.55, historyDays: 14, streakDays: 0 },
-  { title: "Write in a Journal", days: DAY_KEYS, completionRate: 0.55, historyDays: 12, streakDays: 0 },
-  { title: "Prep Lunches", days: ["SUN"], completionRate: 0.65, historyDays: 45, streakDays: 0 },
-  { title: "Plan the Week", days: ["MON"], completionRate: 0.65, historyDays: 30, streakDays: 0 },
+  { ...HABIT_TEMPLATES[0], historyDays: 365, streakDays: 7 },
+  { ...HABIT_TEMPLATES[1], historyDays: 365, streakDays: 10 },
+  { ...HABIT_TEMPLATES[2], historyDays: 330, streakDays: 0 },
+  { ...HABIT_TEMPLATES[3], historyDays: 300, streakDays: 0 },
+  { ...HABIT_TEMPLATES[4], historyDays: 280, streakDays: 0 },
+  { ...HABIT_TEMPLATES[5], historyDays: 240, streakDays: 5 },
+  { title: "Stretch Before Work", days: HABIT_TEMPLATES[0].days, completionRate: 0.55, historyDays: 200, streakDays: 0 },
+  { title: "Write in a Journal", days: DAY_KEYS, completionRate: 0.55, historyDays: 180, streakDays: 0 },
+  { title: "Prep Lunches", days: ["SUN"], completionRate: 0.65, historyDays: 260, streakDays: 0 },
+  { title: "Plan the Week", days: ["MON"], completionRate: 0.65, historyDays: 220, streakDays: 0 },
 ];
 
 export const GUEST_BUSY = "GuestDemoBusy";
@@ -40,6 +40,7 @@ function demoData(timeZone: string, now: Date) {
   const today = getTodayDateKey(timeZone, now);
   let completed = 0;
   let skipped = 0;
+  const monthlyForm = createMonthlyForm();
   const habits = DEMO_HABITS.map(({ title, days, completionRate, historyDays, streakDays }) => {
     const firstDay = addDaysToKey(today, -historyDays);
     const createdAt = dateKeyToDate(addDaysToKey(firstDay, -1));
@@ -54,7 +55,7 @@ function demoData(timeZone: string, now: Date) {
 
       const action = offset <= streakDays || offset === historyDays
         ? "COMPLETED"
-        : getRandomCompletion(completionRate);
+        : getRandomCompletion(dayRate(completionRate, monthlyForm(dateKey)), 0.1);
       if (!action) continue;
       if (action === "COMPLETED") completed++;
       else skipped++;
