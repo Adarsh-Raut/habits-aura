@@ -4,12 +4,10 @@ import { getAppSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getHabitsForUser, hasHabitTitle, lockHabitTitles } from "@/lib/habits";
 import { getUserTimeZone } from "@/lib/timezone";
-import { habitCreateLimiter } from "@/lib/ratelimit";
 import { parseHabitInput } from "@/lib/validation";
 import {
   badRequest,
   duplicateHabitTitle,
-  rateLimitResponse,
   readJson,
   unauthorized,
 } from "@/lib/api";
@@ -27,11 +25,6 @@ export async function POST(req: Request) {
   try {
     const session = await getAppSession();
     if (!session?.user?.id) return unauthorized();
-
-    const limited = rateLimitResponse(
-      await habitCreateLimiter.limit(session.user.id),
-    );
-    if (limited) return limited;
 
     const parsed = parseHabitInput(await readJson(req));
     if (!parsed.ok) return badRequest(parsed.error);

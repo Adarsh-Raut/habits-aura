@@ -29,7 +29,7 @@ export default function GuestCta({ variant = "primary" }: { variant?: keyof type
     } catch {
       // The same retry message covers network and capacity failures.
     }
-    setError("The demo is busy right now. Please try again later.");
+    setError("Guest demo is currently busy. Try again after some time.");
     setPending(false);
   }
 

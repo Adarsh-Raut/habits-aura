@@ -32,7 +32,6 @@ Check habits off, keep your streak alive, and watch your aura climb the leaderbo
 - ✏️ Edit habit title & schedule after creation
 - 🗑️ Delete habit (deducts earned aura points)
 - 🔄 Optimistic UI updates with automatic rollback on failure
-- 🚦 Rate limiting (Upstash) on toggle, create, and delete
 - 💡 Habit suggestions in create form
 - 👤 User profile dropdown with avatar
 - 📱 Fully responsive with mobile drawer navigation
@@ -55,7 +54,6 @@ Check habits off, keep your streak alive, and watch your aura climb the leaderbo
 | Icons         | react-icons                         |
 | Notifications | sonner (toast notifications)        |
 | Confetti      | canvas-confetti                     |
-| Rate Limiting | @upstash/ratelimit + @upstash/redis |
 | Deployment    | Vercel                              |
 
 ---
@@ -91,9 +89,6 @@ NEXTAUTH_URL="http://localhost:3000"
 
 GOOGLE_CLIENT_ID="your-google-client-id"
 GOOGLE_CLIENT_SECRET="your-google-client-secret"
-
-UPSTASH_REDIS_REST_URL="your-upstash-redis-rest-url"
-UPSTASH_REDIS_REST_TOKEN="your-upstash-redis-rest-token"
 ```
 
 ---
@@ -165,23 +160,6 @@ https://your-domain.vercel.app/api/auth/callback/google
 http://localhost:3000
 https://your-domain.vercel.app
 ```
-
----
-
-# 🚦 Rate Limiting Setup
-
-Rate limiting uses **Upstash** (Redis-based sliding window).
-
-1. Go to https://upstash.com
-2. Create a Redis database (free tier)
-3. Copy the REST URL and REST Token
-4. Add them to your `.env` as `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`
-
-| Action | Limit |
-| ------ | ----- |
-| Habit toggle | 30 per minute |
-| Habit create | 10 per minute |
-| Habit delete | 10 per minute |
 
 ---
 
@@ -260,7 +238,6 @@ lib/
 ├── prisma.ts                       # Prisma client singleton
 ├── date.ts                         # Date utilities (day keys, today, next day)
 ├── aura.ts                         # AURA_DELTA constant (= 10)
-├── ratelimit.ts                    # Upstash rate limiters
 └── audio.ts                        # Audio preload / play for completion sound
 
 prisma/
@@ -426,9 +403,10 @@ node tests/e2e/landing.e2e.mjs            # landing page tests
 To preview guest mode locally, apply the migrations to the Docker database and
 start the dev server with `GUEST_DEMO=1`. Open `/signin` and select **Try the
 demo**. Run `node tests/e2e/guest.e2e.mjs` against that server to check the flow.
-Guest workspaces expire after 24 hours. Expired workspaces are removed in batches
-when new demos are created. Production guest creation requires both Upstash
-credentials and uses Vercel's client IP header for the per-IP limit.
+At most 10 guest demos run at once; further visitors see a "currently busy"
+message. Each demo lasts 10 minutes, then the guest is logged out and the
+workspace deleted. Logging out early deletes it too, and any expired workspace
+left behind (for example, a closed tab) is removed when the next demo starts.
 
 Days are tracked in the user's own timezone (a `tz` cookie set by the browser).
 Streaks are computed from completions, not stored.

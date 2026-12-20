@@ -14,11 +14,6 @@ import {
   auraForCounts,
   type CompletionAction,
 } from "@/lib/aura";
-import {
-  habitDeleteLimiter,
-  habitToggleLimiter,
-  habitUpdateLimiter,
-} from "@/lib/ratelimit";
 import { calculateStreaks } from "@/lib/streaks";
 import { getHabitForUser, hasHabitTitle, lockHabitTitles } from "@/lib/habits";
 import { getUserTimeZone } from "@/lib/timezone";
@@ -27,7 +22,6 @@ import {
   badRequest,
   duplicateHabitTitle,
   notFound,
-  rateLimitResponse,
   readJson,
   unauthorized,
 } from "@/lib/api";
@@ -75,9 +69,6 @@ export async function PATCH(
   const session = await getAppSession();
   if (!session?.user?.id) return unauthorized();
   const userId = session.user.id;
-
-  const limited = rateLimitResponse(await habitToggleLimiter.limit(userId));
-  if (limited) return limited;
 
   const habitId = params.id;
   const timeZone = getUserTimeZone();
@@ -154,9 +145,6 @@ export async function PUT(
   if (!session?.user?.id) return unauthorized();
   const userId = session.user.id;
 
-  const limited = rateLimitResponse(await habitUpdateLimiter.limit(userId));
-  if (limited) return limited;
-
   const parsed = parseHabitInput(await readJson(req));
   if (!parsed.ok) return badRequest(parsed.error);
   const { title, days: newDays } = parsed.value;
@@ -216,9 +204,6 @@ export async function DELETE(
   const session = await getAppSession();
   if (!session?.user?.id) return unauthorized();
   const userId = session.user.id;
-
-  const limited = rateLimitResponse(await habitDeleteLimiter.limit(userId));
-  if (limited) return limited;
 
   const habitId = params.id;
   const habit = await prisma.habit.findFirst({

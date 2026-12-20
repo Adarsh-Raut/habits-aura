@@ -1,19 +1,29 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
-import { signIn } from "next-auth/react";
+import { signIn, signOut } from "next-auth/react";
 import { resetGuestDemo } from "@/app/guest-actions";
 
 export default function GuestBanner({ expiresAt }: { expiresAt: number }) {
-  const router = useRouter();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const [left, setLeft] = useState(() => Math.max(0, expiresAt - Date.now()));
 
+  // Count down, then log out. Logging out deletes the guest's data.
   useEffect(() => {
-    const timer = window.setTimeout(() => router.refresh(), Math.max(0, expiresAt - Date.now()));
-    return () => window.clearTimeout(timer);
-  }, [expiresAt, router]);
+    const tick = window.setInterval(() => setLeft(Math.max(0, expiresAt - Date.now())), 1000);
+    const end = window.setTimeout(
+      () => signOut({ callbackUrl: "/signin" }),
+      Math.max(0, expiresAt - Date.now()),
+    );
+    return () => {
+      window.clearInterval(tick);
+      window.clearTimeout(end);
+    };
+  }, [expiresAt]);
+
+  const seconds = Math.ceil(left / 1000);
+  const remaining = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
   async function reset() {
     setPending(true);
@@ -36,7 +46,9 @@ export default function GuestBanner({ expiresAt }: { expiresAt: number }) {
       <div className="flex flex-wrap items-center justify-between gap-x-4">
         <div>
           <p className="font-bold">You’re in a demo</p>
-          <p className="text-sm text-graphite">This workspace expires after 24 hours. Signing in starts a separate workspace.</p>
+          <p className="text-sm text-graphite">
+            Demo ends in <span className="font-bold tabular-nums" suppressHydrationWarning>{remaining}</span>. You’ll be logged out and this workspace deleted. Signing in starts a separate workspace.
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-x-3">
           <button type="button" className="min-h-11 text-sm font-bold underline" disabled={pending} onClick={reset}>
