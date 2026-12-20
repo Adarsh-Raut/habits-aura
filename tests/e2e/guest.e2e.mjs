@@ -11,7 +11,7 @@ const db = new PrismaClient({
 });
 const browser = await chromium.launch();
 const guestIds = [];
-const fixtureIds = Array.from({ length: 120 }, () => randomUUID());
+const fixtureIds = [];
 
 async function checkLayout(page, selector, width) {
   const { violations } = await new AxeBuilder({ page }).include(selector).analyze();
@@ -123,15 +123,16 @@ try {
   assert.equal(await db.user.findUnique({ where: { id: first.id } }), null);
   assert.equal(await db.habit.count({ where: { userId: first.id } }), 0);
 
+  // Fill the remaining slots: the 11th visitor is turned away.
+  const active = await db.user.count({ where: { isGuest: true, guestExpiresAt: { gt: new Date() } } });
+  fixtureIds.push(...Array.from({ length: Math.max(0, 10 - active) }, () => randomUUID()));
   await db.user.createMany({
-    data: fixtureIds.map((id) => ({
-      id, isGuest: true, guestExpiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
-    })),
+    data: fixtureIds.map((id) => ({ id, isGuest: true, guestExpiresAt: new Date(Date.now() + 10 * 60 * 1000) })),
   });
   const capped = await browser.newPage();
   await capped.goto(base + "/signin");
   await capped.getByRole("button", { name: "Try the demo" }).first().click();
-  await capped.getByRole("status").filter({ hasText: "The demo is busy" }).waitFor();
+  await capped.getByRole("status").filter({ hasText: "Guest demo is currently busy" }).waitFor();
   assert.equal(capped.url(), base + "/signin");
 
   console.log("Guest demo passes responsive and axe checks at 375/768/1280px, plus isolation, stats, aura, leaderboard, reset, expiry, cleanup, and capacity checks.");

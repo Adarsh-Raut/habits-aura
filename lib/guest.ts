@@ -12,9 +12,9 @@ import { HABIT_TEMPLATES, getRandomCompletion } from "@/lib/demo-history";
 import { lockHabitTitles } from "@/lib/habits";
 import { prisma } from "@/lib/prisma";
 
-const HOUR = 60 * 60 * 1000;
-const GUEST_LIFETIME = 24 * HOUR;
-const HOURLY_GUEST_LIMIT = 120;
+const MINUTE = 60 * 1000;
+const GUEST_LIFETIME = 10 * MINUTE;
+const MAX_ACTIVE_GUESTS = 10;
 // Start habits at different times so the workspace feels built up over time.
 type DemoHabit = (typeof HABIT_TEMPLATES)[number] & {
   historyDays: number;
@@ -67,20 +67,23 @@ function demoData(timeZone: string, now: Date) {
 
 export async function createGuest(timeZone: string) {
   return prisma.$transaction(async (tx) => {
-    // Keep the site-wide cap exact when requests land on different instances.
+    // Keep the cap exact when requests land on different instances.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('guest-demo-creation', 0))`;
     const now = new Date();
-    const guestExpiresAt = new Date(now.getTime() + GUEST_LIFETIME);
-    const recent = await tx.user.count({
-      where: { isGuest: true, guestExpiresAt: { gt: new Date(guestExpiresAt.getTime() - HOUR) } },
-    });
-    if (recent >= HOURLY_GUEST_LIMIT) throw new Error(GUEST_BUSY);
-
     await removeExpiredGuests(tx, now);
+    const active = await tx.user.count({ where: { isGuest: true, guestExpiresAt: { gt: now } } });
+    if (active >= MAX_ACTIVE_GUESTS) throw new Error(GUEST_BUSY);
+
+    const guestExpiresAt = new Date(now.getTime() + GUEST_LIFETIME);
     return tx.user.create({
       data: { name: "Guest", isGuest: true, guestExpiresAt, ...demoData(timeZone, now) },
     });
   });
+}
+
+/** Deletes a guest and all of its data. Never touches regular accounts. */
+export async function deleteGuest(userId: string) {
+  await prisma.user.deleteMany({ where: { id: userId, isGuest: true } });
 }
 
 async function removeExpiredGuests(tx: Prisma.TransactionClient, now: Date) {

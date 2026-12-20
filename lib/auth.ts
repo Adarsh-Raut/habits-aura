@@ -5,12 +5,9 @@ import { PrismaAdapter } from "@auth/prisma-adapter";
 import { prisma } from "@/lib/prisma";
 import { cache } from "react";
 import { resolveTimeZone } from "@/lib/date";
-import { createGuest, GUEST_BUSY } from "@/lib/guest";
-import { allowGuestCreation, hasRedis } from "@/lib/ratelimit";
+import { createGuest, deleteGuest, GUEST_BUSY } from "@/lib/guest";
 
-export const guestDemoEnabled =
-  process.env.GUEST_DEMO === "1" &&
-  (process.env.NODE_ENV !== "production" || hasRedis);
+export const guestDemoEnabled = process.env.GUEST_DEMO === "1";
 
 declare module "next-auth/jwt" {
   interface JWT {
@@ -63,14 +60,8 @@ export const authOptions: AuthOptions = {
             id: "guest",
             name: "Guest demo",
             credentials: { timeZone: { type: "text" } },
-            async authorize(credentials, request) {
-              // Vercel supplies this header. On other hosts, share one bucket.
-              const ip = process.env.VERCEL === "1"
-                ? request.headers?.["x-vercel-forwarded-for"]
-                : undefined;
-              const client = typeof ip === "string" ? ip.split(",")[0].trim() : "";
+            async authorize(credentials) {
               try {
-                if (!await allowGuestCreation(client || "unknown")) throw new Error(GUEST_BUSY);
                 return await createGuest(resolveTimeZone(credentials?.timeZone));
               } catch (error) {
                 if (!(error instanceof Error) || error.message !== GUEST_BUSY) {
@@ -121,6 +112,15 @@ export const authOptions: AuthOptions = {
         }
       }
       return session;
+    },
+  },
+  events: {
+    // Logging out of a guest demo (by hand or when its time runs out) frees
+    // its slot and removes its data right away.
+    async signOut({ token }) {
+      if (token?.guestExpiresAt !== undefined && typeof token.userId === "string") {
+        await deleteGuest(token.userId);
+      }
     },
   },
   pages: {
