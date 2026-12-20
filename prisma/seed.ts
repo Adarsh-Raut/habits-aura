@@ -9,7 +9,7 @@ import {
 } from "../lib/date";
 import { auraForCounts, STARTING_AURA } from "../lib/aura";
 
-import { HABIT_TEMPLATES, getRandomCompletion } from "../lib/demo-history";
+import { HABIT_TEMPLATES, createMonthlyForm, dayRate, getRandomCompletion } from "../lib/demo-history";
 
 const prisma = new PrismaClient();
 const TIME_ZONE = resolveTimeZone(process.env.SEED_TIME_ZONE);
@@ -32,7 +32,7 @@ const SEED_USERS = [
   { name: "Sky Martin", email: "sky@example.com", image: "https://api.dicebear.com/7.x/avataaars/png?seed=Sky", consistency: 0.3 },
 ];
 
-const HISTORY_DAYS = 90;
+const HISTORY_DAYS = 365;
 
 function randomInt(min: number, max: number): number {
   return Math.floor(Math.random() * (max - min + 1)) + min;
@@ -100,6 +100,7 @@ async function seed() {
 
   // Create habits and completions for seed users ONLY
   for (const user of createdUsers) {
+    const monthlyForm = createMonthlyForm();
     // Shuffle habit templates and pick 5-6
     const shuffled = [...HABIT_TEMPLATES].sort(() => Math.random() - 0.5);
     const userHabits = shuffled.slice(0, randomInt(5, 6));
@@ -128,7 +129,8 @@ async function seed() {
         // Only create completion if it's a habit day
         if (template.days.includes(dayKey)) {
           const action = getRandomCompletion(
-            Math.min(0.97, template.completionRate * user.consistency),
+            dayRate(template.completionRate * user.consistency, monthlyForm(dateKey)),
+            0.1,
           );
           if (action) {
             await prisma.habitCompletion.create({

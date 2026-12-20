@@ -132,16 +132,13 @@ export const authOptions: AuthOptions = {
 export const getAppSession = cache(async () => {
   const session = await getServerSession(authOptions);
   if (!session?.user?.id) return null;
-  if (session.user.guestExpiresAt !== undefined) {
-    const guest = await prisma.user.findFirst({
-      where: {
-        id: session.user.id,
-        isGuest: true,
-        guestExpiresAt: { gt: new Date() },
-      },
-      select: { id: true },
-    });
-    if (!guest) return null;
+  // The JWT carries the guest's expiry and the session callback already blanks
+  // the id once it passes, so no database lookup is needed per request.
+  if (
+    session.user.guestExpiresAt !== undefined &&
+    session.user.guestExpiresAt <= Date.now()
+  ) {
+    return null;
   }
   return session;
 });

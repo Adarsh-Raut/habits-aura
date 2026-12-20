@@ -56,7 +56,7 @@ try {
     assert.equal(guest.habits.length, 10);
     assert.equal(new Set(guest.habits.map(({ title }) => title)).size, 10);
     const completions = guest.habits.flatMap((habit) => habit.completions);
-    assert(completions.length >= 175 && completions.length <= 250);
+    assert(completions.length >= 500 && completions.length <= 2200, `unexpected completion count ${completions.length}`);
     assert.equal(guest.auraPoints, 100 + completions.reduce(
       (aura, row) => aura + (row.action === "COMPLETED" ? 10 : -10), 0,
     ));
@@ -114,11 +114,17 @@ try {
   assert.equal(reset._count.habits, 10);
   assert.equal(reset.guestExpiresAt.getTime(), owner.guestExpiresAt.getTime());
 
-  await db.user.update({ where: { id: first.id }, data: { guestExpiresAt: new Date(0) } });
-  assert.equal((await first.context.request.get(base + "/api/habits")).status(), 401);
-  await first.page.goto(base + "/");
-  assert.equal(first.page.url(), base + "/signin");
+  // After 10 minutes the banner logs the guest out, which deletes its data.
+  await second.page.clock.install();
+  await second.page.reload();
+  await second.page.getByRole("region", { name: "Guest demo" }).waitFor();
+  await second.page.clock.fastForward("10:05");
+  await second.page.waitForURL(base + "/signin");
+  assert.equal(await db.user.findUnique({ where: { id: second.id } }), null);
+  assert.equal(await db.habit.count({ where: { userId: second.id } }), 0);
 
+  // An expired guest that never logged out (closed tab) is removed by the next demo.
+  await db.user.update({ where: { id: first.id }, data: { guestExpiresAt: new Date(0) } });
   await openDemo(1280, "Asia/Kolkata");
   assert.equal(await db.user.findUnique({ where: { id: first.id } }), null);
   assert.equal(await db.habit.count({ where: { userId: first.id } }), 0);

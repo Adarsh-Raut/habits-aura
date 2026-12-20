@@ -37,10 +37,11 @@ const NEXT_STATUS: Record<Status, Status> = {
 
 /** Serialises concurrent writes to the same habit (double-clicks, 2 tabs). */
 async function lockHabit(tx: TxClient, habitId: string, userId: string) {
-  const rows = await tx.$queryRaw<{ id: string }[]>`
-    SELECT id FROM habits WHERE id = ${habitId} AND "userId" = ${userId} FOR UPDATE
+  const [row] = await tx.$queryRaw<{ days: string[]; createdAt: Date }[]>`
+    SELECT days::text[] AS days, "createdAt" FROM habits
+    WHERE id = ${habitId} AND "userId" = ${userId} FOR UPDATE
   `;
-  return rows.length > 0;
+  return row ?? null;
 }
 
 async function applyAuraDelta(tx: TxClient, userId: string, delta: number) {
@@ -73,19 +74,11 @@ export async function PATCH(
   const timeZone = getUserTimeZone();
   const todayKey = getTodayDateKey(timeZone);
 
-  const habit = await prisma.habit.findFirst({
-    where: { id: habitId, userId },
-    select: { days: true, createdAt: true },
-  });
-
-  if (!habit) return notFound();
-
-  if (!isTodayHabitDay(habit.days, timeZone)) {
-    return badRequest("Cannot toggle habit on non-scheduled days");
-  }
-
-  const status = await prisma.$transaction(async (tx) => {
-    if (!await lockHabit(tx, habitId, userId)) return null;
+  // The lock query also loads the habit, so there is no separate lookup round trip.
+  const result = await prisma.$transaction(async (tx) => {
+    const habit = await lockHabit(tx, habitId, userId);
+    if (!habit) return "missing" as const;
+    if (!isTodayHabitDay(habit.days, timeZone)) return "notToday" as const;
 
     const existing = await tx.habitCompletion.findUnique({
       where: { habitId_dateKey: { habitId, dateKey: todayKey } },
@@ -118,9 +111,13 @@ export async function PATCH(
       auraDelta(from === "NONE" ? null : from, to === "NONE" ? null : to),
     );
 
-    return to;
+    return { habit, status: to };
   });
-  if (!status) return notFound();
+  if (result === "missing") return notFound();
+  if (result === "notToday") {
+    return badRequest("Cannot toggle habit on non-scheduled days");
+  }
+  const { habit, status } = result;
 
   const completions = await prisma.habitCompletion.findMany({
     where: { habitId, action: "COMPLETED" },
